@@ -369,3 +369,17 @@ def test_normal_line_crossings_counts_sheets():
     assert two["n_cross"] == 2 and abs(two["spread"] - 0.3) < 1e-3
     none = normal_line_crossings(lambda x: x[:, 2] ** 2 + 0.1, P, N)
     assert none["frac_none"] == 1.0
+
+
+def test_bounded_kdtree_queries_select_the_same_samples():
+    """Sampler._dist_below (upper-bounded KD query) must give exactly the band
+    and far-field samples that the exact query gives, batch for batch."""
+    from common.sampling import Sampler
+    P = np.random.default_rng(1).uniform(-0.4, 0.4, (3000, 3)).astype(np.float32)
+    P[:, 2] *= 0.05
+    fast, exact = Sampler(P, seed=3), Sampler(P, seed=3)
+    exact._dist_below = lambda x, delta: exact.tree.query(x)[0]
+    for _ in range(3):
+        assert np.array_equal(fast.band(2000, 0.05), exact.band(2000, 0.05))
+        assert np.array_equal(fast.far_field(2000, 0.05, bound=1.0),
+                              exact.far_field(2000, 0.05, bound=1.0))

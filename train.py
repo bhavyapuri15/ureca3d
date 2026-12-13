@@ -172,6 +172,10 @@ def main():
         if hasattr(mod, "lr_lambda") else None
     grad_clip = cfg.get("grad_clip", 10.0)
 
+    # Timing uses perf_counter, which does not advance while the machine sleeps
+    # (macOS mach_absolute_time, Linux CLOCK_MONOTONIC): time.time() counted
+    # 162 min of idle sleep into a 50-min local run. wall_s keeps the wall clock.
+    wall0 = time.time()
     # All schedules (NSH tau, DEUDF xi, MPF align_start) are functions of `it`,
     # so restarting the loop at the saved iteration continues them exactly. The
     # sampler RNG is restored too, so the batches match an uninterrupted run.
@@ -190,12 +194,12 @@ def main():
                  "sched": sched.state_dict() if sched else None,
                  "sampler_rng": sampler.rng.bit_generator.state, "hist": hist,
                  "slab_hist": slab_hist,
-                 "train_s": prev_s + time.time() - t0}
+                 "train_s": prev_s + time.perf_counter() - t0}
         torch.save(state, ckpt_path + ".tmp")
         os.replace(ckpt_path + ".tmp", ckpt_path)   # never leave a half-written file
 
     # ---------------------------------------------------------------- train
-    t0 = time.time()
+    t0 = time.perf_counter()
     B = cfg["batch"]
     # Field zero crossings along the normal lines through 256 fixed input points
     # (common/metrics.py, normal_line_crossings): tracks when and how a slab of
@@ -251,11 +255,12 @@ def main():
         if a.ckpt_every and ((it + 1) % a.ckpt_every == 0 or it + 1 == cfg["iters"]):
             save_ckpt(it + 1)
 
-    train_s = prev_s + time.time() - t0
+    train_s = prev_s + time.perf_counter() - t0
 
     # ---------------------------------------------------------------- extract
     m = extract_and_evaluate(net, a.method, P, gt_mesh, a.res, a.level, device, odir)
     m.update({"shape": a.shape, "method": a.method, "sec": round(train_s, 1),
+              "wall_s": round(time.time() - wall0, 1),
               "iters": cfg["iters"], "points": len(P), "resumed_from_it": start_it})
     if slab_hist:
         m["slab_final"] = slab_hist[-1]
