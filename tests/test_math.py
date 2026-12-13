@@ -383,3 +383,26 @@ def test_bounded_kdtree_queries_select_the_same_samples():
         assert np.array_equal(fast.band(2000, 0.05), exact.band(2000, 0.05))
         assert np.array_equal(fast.far_field(2000, 0.05, bound=1.0),
                               exact.far_field(2000, 0.05, bound=1.0))
+
+
+def test_offsurface_samples_lie_in_the_requested_shell():
+    """Off-surface samples: between lo and hi from the cloud (lo enforced by
+    rejection, hi by construction), on both sides of a flat sheet."""
+    from common.sampling import Sampler
+    from scipy.spatial import cKDTree
+    P = np.random.default_rng(0).uniform(-0.4, 0.4, (4000, 3)).astype(np.float32)
+    P[:, 2] = 0.0
+    N = np.tile(np.array([[0, 0, 1]], np.float32), (4000, 1))
+    x = Sampler(P, seed=0).offsurface(3000, N, 0.1, 0.2)
+    d = cKDTree(P).query(x)[0]
+    assert len(x) == 3000 and d.min() >= 0.1 and d.max() <= 0.2 + 1e-6
+    assert 0.4 < (x[:, 2] > 0).mean() < 0.6
+
+
+def test_cfg_overrides_parse_and_reject_unknown_keys():
+    from train import parse_overrides
+    from methods import mpf
+    cfg = dict(mpf.DEFAULTS)
+    assert parse_overrides(["delta=0.02", "offsurf=0.5"], cfg) == {"delta": 0.02, "offsurf": 0.5}
+    with pytest.raises(SystemExit):
+        parse_overrides(["detla=0.02"], cfg)

@@ -51,6 +51,26 @@ def build(method, cfg, device):
                  omega_hidden=cfg.get("omega_hidden", 30.0)).to(device)
 
 
+def parse_overrides(items, cfg):
+    """['delta=0.02', 'offsurf=0.5'] -> {'delta': 0.02, 'offsurf': 0.5}.
+    Values are parsed as Python literals (numbers, True/False, None); a key that
+    is not in DEFAULTS is allowed only for the documented experiment switches."""
+    import ast
+    extra = {"offsurf", "offsurf_lo_mult", "offsurf_hi"}
+    out = {}
+    for it in items:
+        k, sep, v = it.partition("=")
+        if not sep:
+            raise SystemExit(f"--cfg expects KEY=VALUE, got {it!r}")
+        if k not in cfg and k not in extra:
+            raise SystemExit(f"--cfg: unknown key {k!r}")
+        try:
+            out[k] = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            out[k] = v
+    return out
+
+
 def extract_and_evaluate(net, method, P, gt_mesh, res, level, device, odir):
     """Marching Cubes on the trained field, component filtering, metrics.
     Writes <odir>/recon.ply and returns the metrics dict (without training info).
@@ -119,6 +139,10 @@ def main():
                          "end of training (0 = never)")
     ap.add_argument("--resume", action="store_true",
                     help="continue from <out>/<tag>/ckpt.pt if it exists")
+    ap.add_argument("--cfg", nargs="+", default=[], metavar="KEY=VALUE",
+                    help="override entries of the method's DEFAULTS for this run, "
+                         "e.g. --cfg delta=0.02 offsurf=0.5 (experiments only; "
+                         "the defaults themselves are unchanged)")
     a = ap.parse_args()
 
     torch.manual_seed(a.seed); np.random.seed(a.seed)
@@ -128,6 +152,8 @@ def main():
     for k in ("iters", "batch", "lr"):
         if getattr(a, k) is not None:
             cfg[k] = getattr(a, k)
+    overrides = parse_overrides(a.cfg, cfg)
+    cfg.update(overrides)
 
     # MPF activates L_align after a fixed 3000 iterations (paper Sec. 5, tuned
     # for their 10K-iteration schedule). On a shorter run that threshold can
@@ -151,6 +177,8 @@ def main():
     run_id = {k: getattr(a, k) for k in ("method", "shape", "points", "noise",
                                          "single_sided", "seed", "no_sphere_init")}
     run_id.update({k: cfg[k] for k in ("iters", "batch", "lr")})
+    if overrides:
+        run_id["cfg"] = overrides
     run_id["points_md5"] = hashlib.md5(np.ascontiguousarray(P).tobytes()).hexdigest()
     ckpt_path = os.path.join(odir, "ckpt.pt")
     ckpt = None
@@ -223,9 +251,18 @@ def main():
                 to_t(sampler.uniform(B, cfg.get("uniform_bound")), device),
                 it, cfg["iters"], cfg)
         else:  # mpf
+            pf = sampler.far_field(B, cfg["delta"], bound=cfg.get("uniform_bound"))
+            if cfg.get("offsurf", 0) > 0:
+                # experiment (Step 0 / D.2): extra far-field samples 2 delta .. 0.2
+                # off the data along PCA normals, where the thin_plate slab's
+                # companion sheet sits; they join the L_phase / L_far set
+                pf = np.concatenate([pf, sampler.offsurface(
+                    int(cfg["offsurf"] * B), nrm,
+                    cfg.get("offsurf_lo_mult", 2.0) * cfg["delta"],
+                    cfg.get("offsurf_hi", 0.2))])
             loss, log = mod.compute_loss(
                 net, to_t(ps, device), to_t(sampler.band(B, cfg["delta"]), device),
-                to_t(sampler.far_field(B, cfg["delta"], bound=cfg.get("uniform_bound")), device),
+                to_t(pf, device),
                 to_t(sampler.uniform(B, cfg.get("uniform_bound")), device),
                 to_t(nrm[idx], device), it, cfg)
 
@@ -259,6 +296,8 @@ def main():
 
     # ---------------------------------------------------------------- extract
     m = extract_and_evaluate(net, a.method, P, gt_mesh, a.res, a.level, device, odir)
+    if overrides:
+        m["cfg_overrides"] = overrides
     m.update({"shape": a.shape, "method": a.method, "sec": round(train_s, 1),
               "wall_s": round(time.time() - wall0, 1),
               "iters": cfg["iters"], "points": len(P), "resumed_from_it": start_it})

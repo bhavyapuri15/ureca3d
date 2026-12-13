@@ -98,6 +98,26 @@ class Sampler:
         idx = self.rng.integers(0, len(keep), n)
         return keep[idx]
 
+    def offsurface(self, n, normals, lo, hi):
+        """Samples off the data along the (unoriented) normals, both sides:
+        x = p + s u n_p with u ~ U(lo, hi), s = +-1, kept only if x is at least
+        lo from the whole cloud (on a curved or folded surface the offset can
+        bring x near another part of it). Experiment for the thin_plate slab: a
+        companion zero sheet sits ~0.12 off the data, where uniform far-field
+        samples rarely land."""
+        out, total = [], 0
+        for _ in range(20):
+            m = 2 * (n - total) + 64
+            i = self.rng.integers(0, len(self.P), m)
+            u = self.rng.uniform(lo, hi, (m, 1)).astype(np.float32)
+            sgn = self.rng.choice(np.array([-1.0, 1.0], np.float32), (m, 1))
+            x = self.P[i] + sgn * u * normals[i]
+            x = x[self._dist_below(x, lo) >= lo]
+            out.append(x); total += len(x)
+            if total >= n:
+                break
+        return np.concatenate(out)[:n].astype(np.float32)
+
     # ------------------------------------------------------------- DEUDF
     def normal_pairs(self, n, normals, lam_max=0.003, idx=None):
         """Q = {q1 = p + lam*n, q2 = p - lam*n}, lam in (0, lam_max] (DEUDF Eq. 3
