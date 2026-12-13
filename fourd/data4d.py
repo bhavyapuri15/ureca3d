@@ -130,7 +130,8 @@ def cube_flap(T=T_DEFAULT, cube=0.5, flap_h=0.45, flap_w=0.36,
             Yf, Zf = (1 - np.cos(c * S)) / c, top + np.sin(c * S) / c
         Vf = np.stack([X.ravel(), Yf.ravel(), Zf.ravel()], 1)
         V.append(np.concatenate([Vc, Vf]))
-    info = {"n_cube_verts": len(Vc), "theta_max_deg": float(np.rad2deg(theta_max))}
+    info = {"n_cube_verts": len(Vc), "n_cube_faces": len(Fc),
+            "theta_max_deg": float(np.rad2deg(theta_max))}
     return np.stack(V), np.concatenate([Fc, Ff]), info
 
 
@@ -233,7 +234,8 @@ def frame_meshes(seq):
 
 # ---------------------------------------------------------------- sampling
 
-def load_sequence(name, T=T_DEFAULT, n_points=N_POINTS_DEFAULT, seed=0, noise=0.0):
+def load_sequence(name, T=T_DEFAULT, n_points=N_POINTS_DEFAULT, seed=0, noise=0.0,
+                  flap_share=None):
     """The 4D analogue of common.data.load_shape.
 
     Returns dict with:
@@ -245,20 +247,41 @@ def load_sequence(name, T=T_DEFAULT, n_points=N_POINTS_DEFAULT, seed=0, noise=0.
 
     Frame t is sampled with its own generator seeded by (seed, t), so changing T
     or the number of points does not reshuffle the other frames.
+
+    flap_share: cube_flap only, FOR DEBUGGING. Uniform-by-area sampling (the
+    default, None) gives the flap ~10% of the points; a value in (0, 1) samples
+    that fraction from the flap and the rest from the cube, each by area. Not
+    part of the protocol: results with it are not comparable.
     """
+    if flap_share is not None and name != "cube_flap":
+        raise ValueError("flap_share applies to cube_flap only")
+    if flap_share is not None and not 0.0 < flap_share < 1.0:
+        raise ValueError("flap_share must be in (0, 1)")
     seq = make_sequence(name, T)
     meshes = frame_meshes(seq)
     P, N = [], []
     for t, m in enumerate(meshes):
         rng = np.random.default_rng([seed, t])
-        pts, fid = trimesh.sample.sample_surface(m, n_points, seed=rng)
+        if flap_share is None:
+            pts, fid = trimesh.sample.sample_surface(m, n_points, seed=rng)
+        else:
+            nf = seq["info"]["n_cube_faces"]
+            n_flap = int(round(flap_share * n_points))
+            parts = []
+            for faces, k, off in ((m.faces[:nf], n_points - n_flap, 0),
+                                  (m.faces[nf:], n_flap, nf)):
+                sub = trimesh.Trimesh(m.vertices, faces, process=False)
+                p_, f_ = trimesh.sample.sample_surface(sub, k, seed=rng)
+                parts.append((p_, f_ + off))
+            pts = np.concatenate([parts[0][0], parts[1][0]])
+            fid = np.concatenate([parts[0][1], parts[1][1]])
         if noise > 0:
             pts = pts + rng.normal(0.0, noise, pts.shape)
         P.append(pts); N.append(m.face_normals[fid])
     seq.update({"points": np.asarray(P, np.float32), "normals": np.asarray(N, np.float32),
                 "meshes": meshes,
                 "times": np.linspace(0.0, 1.0, T, dtype=np.float32),
-                "seed": seed, "noise": noise})
+                "seed": seed, "noise": noise, "flap_share": flap_share})
     return seq
 
 
@@ -292,7 +315,8 @@ def save_sequence(seq, outdir):
                         times=seq["times"], center=seq["center"], factor=seq["factor"])
     meta = {"name": seq["name"], "T": len(seq["meshes"]),
             "n_points": int(seq["points"].shape[1]), "seed": seq["seed"],
-            "noise": seq["noise"], "factor": seq["factor"],
+            "noise": seq["noise"], "flap_share": seq.get("flap_share"),
+            "factor": seq["factor"],
             "center": [float(v) for v in seq["center"]],
             "n_verts": int(seq["verts"].shape[1]), "n_faces": int(len(seq["faces"])),
             "bound": float(np.abs(seq["verts"]).max()),
@@ -346,11 +370,15 @@ def main():
     ap.add_argument("--noise", type=float, default=0.0)
     ap.add_argument("--frames", type=int, nargs="+", default=None)
     ap.add_argument("--only", nargs="+", default=list(SEQUENCES))
+    ap.add_argument("--flap_share", type=float, default=None,
+                    help="cube_flap only, debugging: fraction of points on the flap "
+                         "(default: uniform by area, ~0.1)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     seqs = []
     for name in a.only:
-        seq = load_sequence(name, a.T, a.points, a.seed, a.noise)
+        seq = load_sequence(name, a.T, a.points, a.seed, a.noise,
+                            a.flap_share if name == "cube_flap" else None)
         meta = save_sequence(seq, a.out)
         d = point_mesh_distance(seq["points"][0], seq["meshes"][0])
         print(f"{name:14s} T={meta['T']} N={meta['n_points']} verts={meta['n_verts']} "

@@ -112,3 +112,25 @@ def test_folding_sheet_flat_then_nearly_touching(seqs):
 def test_folding_gap_is_configurable():
     g = make_sequence("folding_sheet", folding_gap=0.08)["info"]["final_gap"]
     assert abs(g - 0.08) < 0.01
+
+
+def test_cube_flap_default_is_uniform_by_area(seqs):
+    """Default: the flap gets its area share of the points (about 10%)."""
+    s = seqs["cube_flap"]
+    nc = s["info"]["n_cube_verts"]
+    flap_z = s["verts"][0, nc:, 2].min()
+    on_flap = (s["points"][0][:, 2] > flap_z + 1e-6).mean()
+    m = s["meshes"][0]
+    area_share = m.area_faces[s["info"]["n_cube_faces"]:].sum() / m.area
+    assert abs(on_flap - area_share) < 0.02 and on_flap < 0.2
+
+
+def test_cube_flap_flap_share_option():
+    s = load_sequence("cube_flap", flap_share=0.5)
+    nc = s["info"]["n_cube_verts"]
+    for t in (0, 4, 12):
+        top = s["verts"][t, :nc, 2].max()
+        assert abs((s["points"][t][:, 2] > top + 1e-6).mean() - 0.5) < 0.02
+        assert point_mesh_distance(s["points"][t][::5], s["meshes"][t]).max() < 1e-6
+    with pytest.raises(ValueError):
+        load_sequence("waving_flag", flap_share=0.5)
