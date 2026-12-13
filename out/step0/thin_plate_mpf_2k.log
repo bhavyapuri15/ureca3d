@@ -1,0 +1,90 @@
+[thin_plate_mpf] device=mps  iters=2000  batch=15000
+  [mpf] sphere init done, residual 0.00007
+  it      0  zero=0.3925 eik_r=0.3644 eik_phi=0.7148 lap=49.48 phase=0.005197 far=0.0002273 align=0 normal=0.6474 beta=50 total=0.5169
+           slab: crossings 0  spread 0.0000  nearest 0.3596  no-crossing 77%
+  it    100  zero=0.002471 eik_r=1 eik_phi=0.3861 lap=21.15 phase=0.008389 far=0.01114 align=0 normal=0.008696 beta=49.98 total=0.02307
+           slab: crossings 2  spread 0.0604  nearest 0.0019  no-crossing 1%
+  it    200  zero=0.001532 eik_r=1 eik_phi=0.3192 lap=14.04 phase=0.008076 far=0.01068 align=0 normal=0.005708 beta=50.03 total=0.01832
+           slab: crossings 2  spread 0.0533  nearest 0.0014  no-crossing 2%
+  it    300  zero=0.001204 eik_r=1 eik_phi=0.3132 lap=11.06 phase=0.007267 far=0.009688 align=0 normal=0.004083 beta=50.07 total=0.01642
+           slab: crossings 2  spread 0.0523  nearest 0.0013  no-crossing 1%
+  it    400  zero=0.001288 eik_r=1 eik_phi=0.3149 lap=9.372 phase=0.007209 far=0.009324 align=0 normal=0.002959 beta=50.06 total=0.01563
+           slab: crossings 2  spread 0.0502  nearest 0.0013  no-crossing 3%
+  it    500  zero=0.001187 eik_r=1 eik_phi=0.2734 lap=8.14 phase=0.007955 far=0.008969 align=0 normal=0.001665 beta=49.94 total=0.01452
+           slab: crossings 2  spread 0.0515  nearest 0.0011  no-crossing 1%
+  it    600  zero=0.001431 eik_r=0.9913 eik_phi=0.2554 lap=7.65 phase=0.007411 far=0.006656 align=0.5456 normal=0.002408 beta=49.56 total=0.3962
+           slab: crossings 2  spread 0.0509  nearest 0.0023  no-crossing 3%
+  it    700  zero=0.002951 eik_r=0.7372 eik_phi=0.4225 lap=11.02 phase=0.01856 far=0.01481 align=0.02458 normal=0.01867 beta=48.93 total=0.037
+           slab: crossings 2  spread 0.1103  nearest 0.0018  no-crossing 2%
+  it    800  zero=0.002599 eik_r=0.703 eik_phi=0.3792 lap=9.281 phase=0.0198 far=0.01359 align=0.01898 normal=0.01474 beta=48.64 total=0.03078
+           slab: crossings 2  spread 0.1067  nearest 0.0013  no-crossing 3%
+  it    900  zero=0.002238 eik_r=0.7056 eik_phi=0.3563 lap=8.92 phase=0.02089 far=0.01512 align=0.01658 normal=0.01331 beta=48.33 total=0.0284
+           slab: crossings 2  spread 0.1108  nearest 0.0012  no-crossing 1%
+  it   1000  zero=0.001951 eik_r=0.7093 eik_phi=0.3363 lap=8.087 phase=0.01629 far=0.01129 align=0.01231 normal=0.011 beta=48.02 total=0.02394
+           slab: crossings 2  spread 0.1122  nearest 0.0012  no-crossing 1%
+  it   1100  zero=0.001959 eik_r=0.6954 eik_phi=0.3144 lap=8.078 phase=0.01586 far=0.01106 align=0.01157 normal=0.01159 beta=47.72 total=0.02323
+           slab: crossings 2  spread 0.1104  nearest 0.0011  no-crossing 3%
+  it   1200  zero=0.001742 eik_r=0.7001 eik_phi=0.2846 lap=7.744 phase=0.01717 far=0.01253 align=0.009856 normal=0.008248 beta=47.4 total=0.02116
+           slab: crossings 2  spread 0.1134  nearest 0.0010  no-crossing 1%
+  it   1300  zero=0.002074 eik_r=0.6954 eik_phi=0.2933 lap=7.616 phase=0.01726 far=0.01279 align=0.01173 normal=0.01046 beta=47.09 total=0.02313
+           slab: crossings 2  spread 0.1121  nearest 0.0012  no-crossing 1%
+  it   1400  zero=0.00181 eik_r=0.6958 eik_phi=0.2849 lap=7.345 phase=0.01392 far=0.01114 align=0.009435 normal=0.007674 beta=46.76 total=0.02051
+           slab: crossings 2  spread 0.1138  nearest 0.0010  no-crossing 2%
+  it   1500  zero=0.00189 eik_r=0.688 eik_phi=0.2683 lap=7.283 phase=0.01461 far=0.01088 align=0.008373 normal=0.009808 beta=46.43 total=0.01995
+           slab: crossings 2  spread 0.1157  nearest 0.0012  no-crossing 3%
+  it   1600  zero=0.001903 eik_r=0.6816 eik_phi=0.2566 lap=7.232 phase=0.01467 far=0.01043 align=0.007433 normal=0.009486 beta=46.09 total=0.01906
+           slab: crossings 2  spread 0.1151  nearest 0.0011  no-crossing 2%
+  it   1700  zero=0.002017 eik_r=0.684 eik_phi=0.2489 lap=7.25 phase=0.01465 far=0.01076 align=0.009046 normal=0.01038 beta=45.77 total=0.02044
+           slab: crossings 2  spread 0.1163  nearest 0.0011  no-crossing 2%
+  it   1800  zero=0.001541 eik_r=0.6853 eik_phi=0.228 lap=6.676 phase=0.01471 far=0.01063 align=0.005868 normal=0.006813 beta=45.42 total=0.01683
+           slab: crossings 2  spread 0.1164  nearest 0.0008  no-crossing 0%
+  it   1900  zero=0.001405 eik_r=0.6781 eik_phi=0.207 lap=6.771 phase=0.013 far=0.009266 align=0.005807 normal=0.005072 beta=45.08 total=0.01609
+           slab: crossings 2  spread 0.1194  nearest 0.0008  no-crossing 0%
+  it   1999  zero=0.001449 eik_r=0.6817 eik_phi=0.2115 lap=6.663 phase=0.01404 far=0.01012 align=0.006123 normal=0.005293 beta=44.72 total=0.01649
+           slab: crossings 2  spread 0.1189  nearest 0.0007  no-crossing 2%
+  [sheet] thickness 0.1399 (metric frame) = 0.2519 (input frame); on GT 44.0%  above 24.6%  below 31.3%
+{
+  "chamfer_l1_x1e3": 18.843789478139175,
+  "f_score": 55.08011295331253,
+  "precision": 39.361000000000004,
+  "recall": 91.702,
+  "normal_consistency": 91.338473990234,
+  "metric_frame": "gt",
+  "f_score_each_bbox": 7.809570692280659,
+  "chamfer_l1_x1e3_each_bbox": 28.588340281046612,
+  "sheet": {
+    "thickness": 0.13992829883307067,
+    "thickness_input": 0.25187093789952725,
+    "offset_pcts_5_10_25_50_75_90_95": [
+      -0.07898,
+      -0.07029,
+      -0.03684,
+      -0.00016,
+      0.00382,
+      0.06964,
+      0.0927
+    ],
+    "frac_on_gt": 0.44044109618954036,
+    "frac_above": 0.24645703679440986,
+    "frac_below": 0.3131018670160498,
+    "frac_wrap": 0.08409999999999995
+  },
+  "n_components": 1,
+  "n_kept": 1,
+  "res": 256,
+  "level": 0.0,
+  "level_rule": 0.0,
+  "shape": "thin_plate",
+  "method": "mpf",
+  "sec": 12663.1,
+  "iters": 2000,
+  "points": 20000,
+  "resumed_from_it": 0,
+  "slab_final": {
+    "it": 1999,
+    "n_cross": 2.0,
+    "spread": 0.1189023070037365,
+    "nearest": 0.0007432776037603617,
+    "frac_none": 0.015625
+  }
+}
