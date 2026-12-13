@@ -88,6 +88,95 @@ def evaluate(pred_mesh, gt_mesh, n=100000, f_thresh=0.005, seed=0, frame="gt"):
             "normal_consistency": 100 * float(nc)}
 
 
+def sheet_offsets(pred_mesh, gt_mesh, n=100000, seed=0, tau=0.005):
+    """Signed offset of the reconstruction from the GT surface, along the GT normal.
+
+    Diagnostic for the thin_plate "slab": a reconstruction of an open sheet that
+    sits on the data has offsets clustered at 0; a slab (two zero sheets) has two
+    clusters, and the gap between them is its thickness. Reported in the ground
+    truth's metric frame ([-0.5, 0.5]^3, same units as CD and the F threshold
+    tau) and, as *_input, in the training frame where the losses live.
+
+    Each predicted sample p is matched to its nearest GT sample q with normal n_q;
+    the offset is <p - q, n_q>. Points more than 2 tau from q in-plane (the shell
+    wrapping past an open boundary) are left out of the thickness and counted in
+    frac_wrap instead.
+
+    thickness = p90 - p10 of the offsets: about 0 for a sheet on the data, about
+    the sheet gap for a two-sheet slab, whether or not one sheet is on the data.
+    """
+    nan = {"thickness": float("nan"), "thickness_input": float("nan")}
+    if pred_mesh is None or len(pred_mesh.faces) == 0:
+        return nan
+    c, s = _unit_transform(gt_mesh)
+    A, B = _apply(pred_mesh, c, s), _apply(gt_mesh, c, s)
+    pa, _ = sample_with_normals(A, n, seed)
+    pb, nb = sample_with_normals(B, n, seed + 1)
+    d, i = cKDTree(pb).query(pa)
+    off = ((pa - pb[i]) * nb[i]).sum(1)
+    lateral = np.sqrt(np.maximum(d ** 2 - off ** 2, 0.0))
+    normal_dir = lateral <= 2 * tau
+    o = off[normal_dir]
+    if len(o) == 0:
+        return {**nan, "frac_wrap": 1.0}
+    q = np.percentile(o, [5, 10, 25, 50, 75, 90, 95])
+    thick = float(q[5] - q[1])
+    return {"thickness": thick, "thickness_input": thick * float(s),
+            "offset_pcts_5_10_25_50_75_90_95": [round(float(v), 5) for v in q],
+            "frac_on_gt": float((np.abs(o) < tau).mean()),
+            "frac_above": float((o >= tau).mean()),
+            "frac_below": float((o <= -tau).mean()),
+            "frac_wrap": float(1.0 - normal_dir.mean())}
+
+
+def normal_line_crossings(fn, points, normals, half=0.5, n=201, level=0.0,
+                          device="cpu"):
+    """Zero crossings of a field along the normal line through each data point.
+
+    Cheap enough to log during training (len(points) * n forward passes, no
+    autograd). For each point p with unit normal n_p (unoriented PCA normals are
+    fine: only distances are used) the field is sampled on p + t n_p for t in
+    [-half, half], and sign changes of f - level are located by linear
+    interpolation.
+
+        one sheet on the data  -> 1 crossing at t ~ 0, spread 0
+        a slab                 -> 2 crossings, spread = slab thickness
+        extra ghost sheets     -> more crossings
+
+    Returns medians over the points of: the number of crossings, the spread
+    (last minus first crossing; 0 for lines with fewer than 2), and |t| of the
+    crossing nearest the data; plus the fraction of lines with no crossing.
+    Units are those of `points` (the training frame).
+    """
+    import torch
+    t = np.linspace(-half, half, n, dtype=np.float32)
+    P = np.asarray(points, np.float32)
+    N = np.asarray(normals, np.float32)
+    N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    X = P[:, None, :] + t[None, :, None] * N[:, None, :]
+    with torch.no_grad():
+        f = fn(torch.as_tensor(X.reshape(-1, 3), device=device))
+    f = f.detach().cpu().numpy().reshape(len(P), n) - level
+    cnt, spread, nearest = [], [], []
+    f[f == 0] = 1e-12          # an exact zero on a sample counts as positive
+    for row in f:
+        j = np.nonzero(np.sign(row[:-1]) * np.sign(row[1:]) < 0)[0]
+        if len(j) == 0:
+            cnt.append(0); spread.append(0.0); nearest.append(np.nan)
+            continue
+        fa, fb = row[j], row[j + 1]
+        tc = t[j] + (t[j + 1] - t[j]) * fa / (fa - fb)
+        cnt.append(len(tc))
+        spread.append(float(tc.max() - tc.min()))
+        nearest.append(float(np.abs(tc).min()))
+    nearest = np.asarray(nearest)
+    return {"n_cross": float(np.median(cnt)),
+            "spread": float(np.median(spread)),
+            "nearest": (float(np.nanmedian(nearest)) if np.isfinite(nearest).any()
+                        else float("nan")),
+            "frac_none": float(np.mean(np.asarray(cnt) == 0))}
+
+
 def format_table(rows):
     """rows: list of dicts with 'shape','method' + metric keys -> markdown table."""
     cols = ["shape", "method", "chamfer_l1_x1e3", "f_score",

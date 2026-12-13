@@ -28,7 +28,7 @@ from common import data as D
 from common.sampling import Sampler, to_t
 from common.siren import Siren, MPFNet
 from common.extract import field_to_mesh, filter_components, level_from_data
-from common.metrics import evaluate
+from common.metrics import evaluate, sheet_offsets, normal_line_crossings
 from methods import nsh, deudf, mpf
 
 METHODS = {"nsh": nsh, "deudf": deudf, "mpf": mpf}
@@ -78,6 +78,13 @@ def extract_and_evaluate(net, method, P, gt_mesh, res, level, device, odir):
         old = evaluate(mesh, gt_mesh, frame="each")   # for comparison with old numbers
         m.update({"metric_frame": "gt", "f_score_each_bbox": old["f_score"],
                   "chamfer_l1_x1e3_each_bbox": old["chamfer_l1_x1e3"]})
+        m["sheet"] = sheet_offsets(mesh, gt_mesh)
+        sh = m["sheet"]
+        print(f"  [sheet] thickness {sh['thickness']:.4f} (metric frame) = "
+              f"{sh['thickness_input']:.4f} (input frame); "
+              f"on GT {100 * sh.get('frac_on_gt', float('nan')):.1f}%  "
+              f"above {100 * sh.get('frac_above', float('nan')):.1f}%  "
+              f"below {100 * sh.get('frac_below', float('nan')):.1f}%")
     m.update({"n_components": ncomp, "n_kept": nkept, "res": res,
               "level": level, "level_rule": level_rule, **f_stats})
     return m
@@ -182,6 +189,7 @@ def main():
                  "opt": opt.state_dict(),
                  "sched": sched.state_dict() if sched else None,
                  "sampler_rng": sampler.rng.bit_generator.state, "hist": hist,
+                 "slab_hist": slab_hist,
                  "train_s": prev_s + time.time() - t0}
         torch.save(state, ckpt_path + ".tmp")
         os.replace(ckpt_path + ".tmp", ckpt_path)   # never leave a half-written file
@@ -189,6 +197,14 @@ def main():
     # ---------------------------------------------------------------- train
     t0 = time.time()
     B = cfg["batch"]
+    # Field zero crossings along the normal lines through 256 fixed input points
+    # (common/metrics.py, normal_line_crossings): tracks when and how a slab of
+    # two zero sheets forms. Signed fields only -- a UDF has no sign change.
+    slab_hist = ckpt.get("slab_hist", []) if ckpt is not None else []
+    if a.method in ("nsh", "mpf"):
+        _k = np.random.default_rng(a.seed).choice(len(P), min(256, len(P)), replace=False)
+        slab_pts, slab_nrm = P[_k], nrm[_k]
+        slab_fn = (lambda x: net(x)[0]) if a.method == "mpf" else (lambda x: net(x))
     for it in range(start_it, cfg["iters"]):
         ps, idx = sampler.surface(B)
         if a.method == "nsh":
@@ -222,6 +238,12 @@ def main():
             parts = " ".join(f"{k}={v:.4g}" for k, v in log.items()
                              if k not in ("it",))
             print(f"  it {it:6d}  {parts}")
+            if a.method in ("nsh", "mpf"):
+                sl = normal_line_crossings(slab_fn, slab_pts, slab_nrm, device=device)
+                slab_hist.append({"it": it, **sl})
+                print(f"           slab: crossings {sl['n_cross']:.0f}  spread "
+                      f"{sl['spread']:.4f}  nearest {sl['nearest']:.4f}  "
+                      f"no-crossing {100 * sl['frac_none']:.0f}%")
         if not np.isfinite(loss.item()):
             print("  !! loss became non-finite -- stopping. "
                   "Check for exp() overflow in L_positive / L_far.")
@@ -235,6 +257,9 @@ def main():
     m = extract_and_evaluate(net, a.method, P, gt_mesh, a.res, a.level, device, odir)
     m.update({"shape": a.shape, "method": a.method, "sec": round(train_s, 1),
               "iters": cfg["iters"], "points": len(P), "resumed_from_it": start_it})
+    if slab_hist:
+        m["slab_final"] = slab_hist[-1]
+        json.dump(slab_hist, open(os.path.join(odir, "slab.json"), "w"), indent=1)
     json.dump(m, open(os.path.join(odir, "metrics.json"), "w"), indent=2)
     print(json.dumps(m, indent=2))
 
