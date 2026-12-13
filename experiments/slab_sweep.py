@@ -49,7 +49,7 @@ def load(root, name, shape):
 
 def run(root, name, shape, a):
     if load(root, name, shape) is not None:
-        print(f"[skip] {name}/{shape} done"); return
+        print(f"[skip] {name}/{shape} done", flush=True); return
     delta, off = variants()[name]
     cfg = [f"delta={delta}"] + ([f"offsurf={off}"] if off else [])
     out = os.path.join(root, name)
@@ -69,6 +69,14 @@ def run(root, name, shape, a):
             print(line, end="", flush=True)
     if p.wait() != 0:
         raise SystemExit(f"{name}/{shape} failed, see its train.log")
+    # one self-contained line per run, so the notebook output alone has every
+    # number even if the VM (and its disk) is lost afterwards
+    m = load(root, name, shape)
+    h = json.load(open(os.path.join(run_dir(root, name, shape), "slab.json")))
+    print(f"[result] {name}/{shape} F={m['f_score']:.2f} P={m['precision']:.2f} "
+          f"R={m['recall']:.2f} CD={m['chamfer_l1_x1e3']:.3f} comp={m['n_components']} "
+          f"thick={m.get('sheet', {}).get('thickness', float('nan')):.4f} sec={m['sec']:.0f} "
+          f"gap=" + ",".join(f"{e['it']}:{e['spread']:.3f}" for e in h), flush=True)
 
 
 def f_of(root, name, shape="thin_plate"):
