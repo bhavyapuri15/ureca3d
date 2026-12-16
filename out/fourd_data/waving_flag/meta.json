@@ -1,0 +1,19 @@
+{
+  "name": "waving_flag",
+  "T": 17,
+  "n_points": 5000,
+  "seed": 0,
+  "noise": 0.0,
+  "factor": 1.5,
+  "center": [
+    0.6,
+    0.0,
+    0.0
+  ],
+  "n_verts": 3456,
+  "n_faces": 6674,
+  "bound": 0.8999999999999999,
+  "info": {
+    "fixed_edge": "x = min"
+  }
+}

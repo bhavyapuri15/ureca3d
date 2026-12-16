@@ -1,0 +1,19 @@
+{
+  "name": "moving_torus",
+  "T": 17,
+  "n_points": 5000,
+  "seed": 0,
+  "noise": 0.0,
+  "factor": 1.3504550968955604,
+  "center": [
+    -0.15355799680498156,
+    0.0,
+    -0.04501233746453015
+  ],
+  "n_verts": 4608,
+  "n_faces": 9216,
+  "bound": 0.9,
+  "info": {
+    "motion": "rigid"
+  }
+}
