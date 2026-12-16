@@ -1,0 +1,45 @@
+{
+  "chamfer_l1_x1e3": 18.843789478139175,
+  "f_score": 55.08011295331253,
+  "precision": 39.361000000000004,
+  "recall": 91.702,
+  "normal_consistency": 91.338473990234,
+  "metric_frame": "gt",
+  "f_score_each_bbox": 7.809570692280659,
+  "chamfer_l1_x1e3_each_bbox": 28.588340281046612,
+  "sheet": {
+    "thickness": 0.13992829883307067,
+    "thickness_input": 0.25187093789952725,
+    "offset_pcts_5_10_25_50_75_90_95": [
+      -0.07898,
+      -0.07029,
+      -0.03684,
+      -0.00016,
+      0.00382,
+      0.06964,
+      0.0927
+    ],
+    "frac_on_gt": 0.44044109618954036,
+    "frac_above": 0.24645703679440986,
+    "frac_below": 0.3131018670160498,
+    "frac_wrap": 0.08409999999999995
+  },
+  "n_components": 1,
+  "n_kept": 1,
+  "res": 256,
+  "level": 0.0,
+  "level_rule": 0.0,
+  "shape": "thin_plate",
+  "method": "mpf",
+  "sec": 12663.1,
+  "iters": 2000,
+  "points": 20000,
+  "resumed_from_it": 0,
+  "slab_final": {
+    "it": 1999,
+    "n_cross": 2.0,
+    "spread": 0.1189023070037365,
+    "nearest": 0.0007432776037603617,
+    "frac_none": 0.015625
+  }
+}

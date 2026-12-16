@@ -28,7 +28,7 @@ from common import data as D
 from common.sampling import Sampler, to_t
 from common.siren import Siren, MPFNet
 from common.extract import field_to_mesh, filter_components, level_from_data
-from common.metrics import evaluate
+from common.metrics import evaluate, sheet_offsets, normal_line_crossings
 from methods import nsh, deudf, mpf
 
 METHODS = {"nsh": nsh, "deudf": deudf, "mpf": mpf}
@@ -49,6 +49,26 @@ def build(method, cfg, device):
         return MPFNet(omega_0=cfg["omega_0"], beta_init=cfg["beta_init"]).to(device)
     return Siren(3, 256, 1, n_layers=cfg["n_layers"], omega_0=cfg["omega_0"],
                  omega_hidden=cfg.get("omega_hidden", 30.0)).to(device)
+
+
+def parse_overrides(items, cfg):
+    """['delta=0.02', 'offsurf=0.5'] -> {'delta': 0.02, 'offsurf': 0.5}.
+    Values are parsed as Python literals (numbers, True/False, None); a key that
+    is not in DEFAULTS is allowed only for the documented experiment switches."""
+    import ast
+    extra = {"offsurf", "offsurf_lo_mult", "offsurf_hi"}
+    out = {}
+    for it in items:
+        k, sep, v = it.partition("=")
+        if not sep:
+            raise SystemExit(f"--cfg expects KEY=VALUE, got {it!r}")
+        if k not in cfg and k not in extra:
+            raise SystemExit(f"--cfg: unknown key {k!r}")
+        try:
+            out[k] = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            out[k] = v
+    return out
 
 
 def extract_and_evaluate(net, method, P, gt_mesh, res, level, device, odir):
@@ -78,6 +98,13 @@ def extract_and_evaluate(net, method, P, gt_mesh, res, level, device, odir):
         old = evaluate(mesh, gt_mesh, frame="each")   # for comparison with old numbers
         m.update({"metric_frame": "gt", "f_score_each_bbox": old["f_score"],
                   "chamfer_l1_x1e3_each_bbox": old["chamfer_l1_x1e3"]})
+        m["sheet"] = sheet_offsets(mesh, gt_mesh)
+        sh = m["sheet"]
+        print(f"  [sheet] thickness {sh['thickness']:.4f} (metric frame) = "
+              f"{sh['thickness_input']:.4f} (input frame); "
+              f"on GT {100 * sh.get('frac_on_gt', float('nan')):.1f}%  "
+              f"above {100 * sh.get('frac_above', float('nan')):.1f}%  "
+              f"below {100 * sh.get('frac_below', float('nan')):.1f}%")
     m.update({"n_components": ncomp, "n_kept": nkept, "res": res,
               "level": level, "level_rule": level_rule, **f_stats})
     return m
@@ -112,6 +139,10 @@ def main():
                          "end of training (0 = never)")
     ap.add_argument("--resume", action="store_true",
                     help="continue from <out>/<tag>/ckpt.pt if it exists")
+    ap.add_argument("--cfg", nargs="+", default=[], metavar="KEY=VALUE",
+                    help="override entries of the method's DEFAULTS for this run, "
+                         "e.g. --cfg delta=0.02 offsurf=0.5 (experiments only; "
+                         "the defaults themselves are unchanged)")
     a = ap.parse_args()
 
     torch.manual_seed(a.seed); np.random.seed(a.seed)
@@ -121,6 +152,8 @@ def main():
     for k in ("iters", "batch", "lr"):
         if getattr(a, k) is not None:
             cfg[k] = getattr(a, k)
+    overrides = parse_overrides(a.cfg, cfg)
+    cfg.update(overrides)
 
     # MPF activates L_align after a fixed 3000 iterations (paper Sec. 5, tuned
     # for their 10K-iteration schedule). On a shorter run that threshold can
@@ -144,6 +177,8 @@ def main():
     run_id = {k: getattr(a, k) for k in ("method", "shape", "points", "noise",
                                          "single_sided", "seed", "no_sphere_init")}
     run_id.update({k: cfg[k] for k in ("iters", "batch", "lr")})
+    if overrides:
+        run_id["cfg"] = overrides
     run_id["points_md5"] = hashlib.md5(np.ascontiguousarray(P).tobytes()).hexdigest()
     ckpt_path = os.path.join(odir, "ckpt.pt")
     ckpt = None
@@ -165,6 +200,10 @@ def main():
         if hasattr(mod, "lr_lambda") else None
     grad_clip = cfg.get("grad_clip", 10.0)
 
+    # Timing uses perf_counter, which does not advance while the machine sleeps
+    # (macOS mach_absolute_time, Linux CLOCK_MONOTONIC): time.time() counted
+    # 162 min of idle sleep into a 50-min local run. wall_s keeps the wall clock.
+    wall0 = time.time()
     # All schedules (NSH tau, DEUDF xi, MPF align_start) are functions of `it`,
     # so restarting the loop at the saved iteration continues them exactly. The
     # sampler RNG is restored too, so the batches match an uninterrupted run.
@@ -182,13 +221,22 @@ def main():
                  "opt": opt.state_dict(),
                  "sched": sched.state_dict() if sched else None,
                  "sampler_rng": sampler.rng.bit_generator.state, "hist": hist,
-                 "train_s": prev_s + time.time() - t0}
+                 "slab_hist": slab_hist,
+                 "train_s": prev_s + time.perf_counter() - t0}
         torch.save(state, ckpt_path + ".tmp")
         os.replace(ckpt_path + ".tmp", ckpt_path)   # never leave a half-written file
 
     # ---------------------------------------------------------------- train
-    t0 = time.time()
+    t0 = time.perf_counter()
     B = cfg["batch"]
+    # Field zero crossings along the normal lines through 256 fixed input points
+    # (common/metrics.py, normal_line_crossings): tracks when and how a slab of
+    # two zero sheets forms. Signed fields only -- a UDF has no sign change.
+    slab_hist = ckpt.get("slab_hist", []) if ckpt is not None else []
+    if a.method in ("nsh", "mpf"):
+        _k = np.random.default_rng(a.seed).choice(len(P), min(256, len(P)), replace=False)
+        slab_pts, slab_nrm = P[_k], nrm[_k]
+        slab_fn = (lambda x: net(x)[0]) if a.method == "mpf" else (lambda x: net(x))
     for it in range(start_it, cfg["iters"]):
         ps, idx = sampler.surface(B)
         if a.method == "nsh":
@@ -203,9 +251,18 @@ def main():
                 to_t(sampler.uniform(B, cfg.get("uniform_bound")), device),
                 it, cfg["iters"], cfg)
         else:  # mpf
+            pf = sampler.far_field(B, cfg["delta"], bound=cfg.get("uniform_bound"))
+            if cfg.get("offsurf", 0) > 0:
+                # experiment (Step 0 / D.2): extra far-field samples 2 delta .. 0.2
+                # off the data along PCA normals, where the thin_plate slab's
+                # companion sheet sits; they join the L_phase / L_far set
+                pf = np.concatenate([pf, sampler.offsurface(
+                    int(cfg["offsurf"] * B), nrm,
+                    cfg.get("offsurf_lo_mult", 2.0) * cfg["delta"],
+                    cfg.get("offsurf_hi", 0.2))])
             loss, log = mod.compute_loss(
                 net, to_t(ps, device), to_t(sampler.band(B, cfg["delta"]), device),
-                to_t(sampler.far_field(B, cfg["delta"], bound=cfg.get("uniform_bound")), device),
+                to_t(pf, device),
                 to_t(sampler.uniform(B, cfg.get("uniform_bound")), device),
                 to_t(nrm[idx], device), it, cfg)
 
@@ -222,6 +279,12 @@ def main():
             parts = " ".join(f"{k}={v:.4g}" for k, v in log.items()
                              if k not in ("it",))
             print(f"  it {it:6d}  {parts}")
+            if a.method in ("nsh", "mpf"):
+                sl = normal_line_crossings(slab_fn, slab_pts, slab_nrm, device=device)
+                slab_hist.append({"it": it, **sl})
+                print(f"           slab: crossings {sl['n_cross']:.0f}  spread "
+                      f"{sl['spread']:.4f}  nearest {sl['nearest']:.4f}  "
+                      f"no-crossing {100 * sl['frac_none']:.0f}%")
         if not np.isfinite(loss.item()):
             print("  !! loss became non-finite -- stopping. "
                   "Check for exp() overflow in L_positive / L_far.")
@@ -229,12 +292,18 @@ def main():
         if a.ckpt_every and ((it + 1) % a.ckpt_every == 0 or it + 1 == cfg["iters"]):
             save_ckpt(it + 1)
 
-    train_s = prev_s + time.time() - t0
+    train_s = prev_s + time.perf_counter() - t0
 
     # ---------------------------------------------------------------- extract
     m = extract_and_evaluate(net, a.method, P, gt_mesh, a.res, a.level, device, odir)
+    if overrides:
+        m["cfg_overrides"] = overrides
     m.update({"shape": a.shape, "method": a.method, "sec": round(train_s, 1),
+              "wall_s": round(time.time() - wall0, 1),
               "iters": cfg["iters"], "points": len(P), "resumed_from_it": start_it})
+    if slab_hist:
+        m["slab_final"] = slab_hist[-1]
+        json.dump(slab_hist, open(os.path.join(odir, "slab.json"), "w"), indent=1)
     json.dump(m, open(os.path.join(odir, "metrics.json"), "w"), indent=2)
     print(json.dumps(m, indent=2))
 

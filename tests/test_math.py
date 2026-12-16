@@ -327,3 +327,82 @@ def test_far_field_respects_bound_and_band():
     assert np.abs(f).max() <= 1.0 and np.abs(f[:, 2]).max() > 0.9
     assert cKDTree(P).query(f)[0].min() >= 0.05
     assert np.abs(s.far_field(4000, delta=0.05)[:, 2]).max() < 0.2   # default: padded bbox
+
+
+def _plane(z=0.0, size=0.9, n=40):
+    import trimesh
+    u = np.linspace(-size / 2, size / 2, n)
+    X, Y = np.meshgrid(u, u, indexing="ij")
+    V = np.stack([X.ravel(), Y.ravel(), np.full(X.size, z)], 1)
+    F = []
+    for i in range(n - 1):
+        for j in range(n - 1):
+            a, b, c, d = i * n + j, i * n + j + 1, (i + 1) * n + j, (i + 1) * n + j + 1
+            F += [[a, b, d], [a, d, c]]
+    return trimesh.Trimesh(V, np.array(F), process=False)
+
+
+def test_sheet_offsets_single_sheet_vs_slab():
+    """A sheet on the data has thickness ~0; two sheets at +-h have thickness 2h
+    (in the training frame), and one sheet on the data plus one at +2h too."""
+    import trimesh
+    from common.metrics import sheet_offsets
+    gt, h = _plane(0.0), 0.15
+    assert sheet_offsets(gt, gt, n=20000)["thickness"] < 1e-6
+    slab = trimesh.util.concatenate([_plane(h), _plane(-h)])
+    r = sheet_offsets(slab, gt, n=20000)
+    assert abs(r["thickness_input"] - 2 * h) < 0.01
+    assert r["frac_on_gt"] < 0.01 and abs(r["frac_above"] - 0.5) < 0.05
+    shifted = trimesh.util.concatenate([_plane(0.0), _plane(2 * h)])
+    assert abs(sheet_offsets(shifted, gt, n=20000)["thickness_input"] - 2 * h) < 0.01
+
+
+def test_normal_line_crossings_counts_sheets():
+    """f = z gives one crossing at the data; f = |z| - h gives two, h either side."""
+    from common.metrics import normal_line_crossings
+    P = np.random.default_rng(0).uniform(-0.4, 0.4, (64, 3)).astype(np.float32)
+    P[:, 2] = 0.0
+    N = np.tile(np.array([[0, 0, -1]], np.float32), (64, 1))   # orientation irrelevant
+    one = normal_line_crossings(lambda x: x[:, 2], P, N)
+    assert one["n_cross"] == 1 and one["spread"] == 0 and one["nearest"] < 1e-3
+    two = normal_line_crossings(lambda x: x[:, 2].abs() - 0.15, P, N)
+    assert two["n_cross"] == 2 and abs(two["spread"] - 0.3) < 1e-3
+    none = normal_line_crossings(lambda x: x[:, 2] ** 2 + 0.1, P, N)
+    assert none["frac_none"] == 1.0
+
+
+def test_bounded_kdtree_queries_select_the_same_samples():
+    """Sampler._dist_below (upper-bounded KD query) must give exactly the band
+    and far-field samples that the exact query gives, batch for batch."""
+    from common.sampling import Sampler
+    P = np.random.default_rng(1).uniform(-0.4, 0.4, (3000, 3)).astype(np.float32)
+    P[:, 2] *= 0.05
+    fast, exact = Sampler(P, seed=3), Sampler(P, seed=3)
+    exact._dist_below = lambda x, delta: exact.tree.query(x)[0]
+    for _ in range(3):
+        assert np.array_equal(fast.band(2000, 0.05), exact.band(2000, 0.05))
+        assert np.array_equal(fast.far_field(2000, 0.05, bound=1.0),
+                              exact.far_field(2000, 0.05, bound=1.0))
+
+
+def test_offsurface_samples_lie_in_the_requested_shell():
+    """Off-surface samples: between lo and hi from the cloud (lo enforced by
+    rejection, hi by construction), on both sides of a flat sheet."""
+    from common.sampling import Sampler
+    from scipy.spatial import cKDTree
+    P = np.random.default_rng(0).uniform(-0.4, 0.4, (4000, 3)).astype(np.float32)
+    P[:, 2] = 0.0
+    N = np.tile(np.array([[0, 0, 1]], np.float32), (4000, 1))
+    x = Sampler(P, seed=0).offsurface(3000, N, 0.1, 0.2)
+    d = cKDTree(P).query(x)[0]
+    assert len(x) == 3000 and d.min() >= 0.1 and d.max() <= 0.2 + 1e-6
+    assert 0.4 < (x[:, 2] > 0).mean() < 0.6
+
+
+def test_cfg_overrides_parse_and_reject_unknown_keys():
+    from train import parse_overrides
+    from methods import mpf
+    cfg = dict(mpf.DEFAULTS)
+    assert parse_overrides(["delta=0.02", "offsurf=0.5"], cfg) == {"delta": 0.02, "offsurf": 0.5}
+    with pytest.raises(SystemExit):
+        parse_overrides(["detla=0.02"], cfg)
