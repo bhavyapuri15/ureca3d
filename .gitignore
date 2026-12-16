@@ -7,4 +7,4 @@ out/**/*.ply
 .venv/
 out/**/ckpt.pt
 papers/
-CLAUDE.md
+out/fourd_data/**/*.npz
